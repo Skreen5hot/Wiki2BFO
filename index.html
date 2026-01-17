@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Get all subclasses that have single-type inheritance</title>
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/brython@3.9.0/brython.min.js"></script>
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/brython@3.9.0/brython_stdlib.js"></script>
+</head>
+<body onload="brython()">
+    <h1>Multiple to Single Inheritance</h1>
+    <textarea id="input-area" rows="1" cols="50">Q639669</textarea>
+    <br>
+    <button id="process-button">Process Input</button>
+    <table id="output-table" border="1">
+        <thead>
+    <tr>
+        <th>Class</th>
+        <th>Label</th>
+        <th>Description</th>
+        <th>Parent</th>
+    </tr>
+</thead>
+
+        <tbody id="output"></tbody>
+    </table>
+
+    <script type="text/python">
+from browser import document, ajax, window
+import json
+import urllib.parse  # Importing urllib for URL encoding
+
+# Initial log to ensure Brython environment starts
+window.console.log("Brython has started.")
+
+# Function to log messages in the browser console for debugging
+def log(message):
+    window.console.log(message)
+
+log("Script is running...")
+
+# Wikidata SPARQL endpoint
+SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
+
+# The function to fetch subclasses using a GET request
+def get_subclasses(root_id, level=0, parent_id=None):
+    log(f"Fetching subclasses for: {root_id} at level {level}")
+
+    sparql_query = f"""
+SELECT ?subclass ?subclassLabel ?subclassDescription
+WHERE {{
+  ?subclass wdt:P279 wd:{root_id}.
+  BIND(wd:{root_id} AS ?parent)
+  SERVICE wikibase:label {{ 
+    bd:serviceParam wikibase:language "[AUTO_LANGUAGE],en".
+    ?subclass rdfs:label ?subclassLabel.
+  }}
+  OPTIONAL {{
+    ?subclass schema:description ?subclassDescription.
+    FILTER(LANG(?subclassDescription) = "en")
+  }}
+  FILTER(!REGEX(STR(?subclassLabel), "^Q[0-9]+$"))
+}}
+ORDER BY ?subclassLabel
+    """
+    
+    log(f"SPARQL query:\n{sparql_query}")
+
+    # URL encode the SPARQL query
+    encoded_query = urllib.parse.quote(sparql_query)
+
+    # Construct the full URL with the encoded query
+    url = f"{SPARQL_ENDPOINT}?query={encoded_query}"
+
+    log(f"Requesting URL: {url}")
+
+    def on_complete(req):
+        if req.status == 200:
+            log(f"Response status: {req.status}")
+            data = json.loads(req.text)
+            process_data(data, level, root_id)
+        else:
+            log(f"Error: Status code {req.status}")
+
+    def process_data(json_data, level, parent_id):
+        log(f"Received data: {json_data}")
+
+        results = json_data["results"]["bindings"]
+        log(f"Found {len(results)} subclasses")
+
+        for result in results:
+            subclass = result["subclass"]["value"].split("/")[-1]  # Get the ID
+            subclass_label = result.get("subclassLabel", {}).get("value", subclass)  # Get the label if exists
+            subclass_description = result.get("subclassDescription", {}).get("value", "N/A")  # Get description if exists
+
+            # Create a new row element
+            new_row = document.createElement("tr")
+            new_row.innerHTML = (
+                f"<td>{subclass}</td>"
+                f"<td>{subclass_label}</td>"
+                f"<td>{subclass_description}</td>"
+                f"<td>{parent_id}</td>"
+            )
+
+            # Append the new row to the output table
+            document["output"] <= new_row  # Append new row to the output table
+
+            # Log the result in the specified format
+            log(f"Class: {subclass}, Label: {subclass_label}, Description: {subclass_description}, Parent: {parent_id}")
+
+            # Recursively fetch subclasses of this subclass
+            get_subclasses(subclass, level + 1, root_id)  # Use root_id as the parent for the next level
+
+    req = ajax.ajax()
+    req.bind('complete', on_complete)
+    req.open('GET', url, True)  # Changed to GET
+    req.set_header('Accept', 'application/sparql-results+json')
+    req.send()  # No need to send a body for GET requests
+
+
+# Function to handle button click
+def process_input(event):
+    log("Process button clicked.")
+    
+    # Clear previous output
+    document["output"].clear()
+
+    # Get the root ID from the input area
+    root_id = document["input-area"].value.strip()
+
+    log(f"Processing input ID: {root_id}")
+
+    # Start the recursive fetching
+    get_subclasses(root_id)
+
+# Bind the button click to the process_input function
+def bind_button():
+    log("Binding the button event...")
+    document["process-button"].bind("click", process_input)
+    log("Event handler is bound to the button.")
+
+# Ensure the button binding is done after page load
+bind_button()
+
+log("Manual button bind complete.")
+    </script>
+</body>
+</html>
